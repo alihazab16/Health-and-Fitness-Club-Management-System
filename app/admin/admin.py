@@ -335,4 +335,38 @@ def update_class(
 
 
 
+def change_class_room(class_id: int, room_id: int) -> str:
+
+    with SessionLocal() as db:
+        fitness_class = db.get(FitnessClass, class_id)
+
+        if fitness_class is None:
+            return "Error: class not found"
+
+        if fitness_class.status == "Cancelled":
+            return "Error: class already cancelled"
+
+        error = validate_class(
+            db, fitness_class.admin_id,
+            fitness_class.trainer_id, room_id,
+            fitness_class.class_name,
+            fitness_class.start_time,
+            fitness_class.end_time,
+            fitness_class.capacity, class_id
+        )
+
+        if error is not None:
+            return error
+
+        fitness_class.room_id = room_id
+
+        db.commit()
+
+        return "Class room updated successfully."
+
+
+
+
+
+
 
