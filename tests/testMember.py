@@ -1,10 +1,14 @@
 
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 
 from app.database import SessionLocal
 from app.models.member import Member
+from app.models.PTSession import PTSession
+from app.models.room import Room
+from app.models.trainer import Trainer
+from app.models.trainer_availability import TrainerAvailability
 from app.member import (
     register_member,
     update_member_profile,
@@ -13,17 +17,44 @@ from app.member import (
     view_fitness_goals,
     log_health_metric,
     view_health_history,
-    get_latest_health_metric
+    get_latest_health_metric,
+    book_pt_session
 )
 
 
 # Every test member uses this email domain so they can be removed afterwards
 TEST_DOMAIN = "@test.member"
 
+# Test trainers and rooms are marked by these names
+TEST_TRAINER_LAST_NAME = "MemberTest"
+TEST_ROOM_PREFIX = "Member Test Room"
+
 
 def clean_up():
-    # Delete test members; their goals and metrics go too (ON DELETE CASCADE)
     with SessionLocal() as db:
+        test_members = select(Member.member_id).where(
+            Member.email.like("%" + TEST_DOMAIN)
+        )
+        test_trainers = select(Trainer.trainer_id).where(
+            Trainer.last_name == TEST_TRAINER_LAST_NAME
+        )
+        test_rooms = select(Room.room_id).where(
+            Room.room_name.like(TEST_ROOM_PREFIX + "%")
+        )
+
+        # PT sessions first: they reference members, trainers and rooms
+        db.execute(delete(PTSession).where(or_(
+            PTSession.member_id.in_(test_members),
+            PTSession.trainer_id.in_(test_trainers),
+            PTSession.room_id.in_(test_rooms)
+        )))
+        db.execute(delete(TrainerAvailability).where(
+            TrainerAvailability.trainer_id.in_(test_trainers)
+        ))
+        db.execute(delete(Trainer).where(Trainer.last_name == TEST_TRAINER_LAST_NAME))
+        db.execute(delete(Room).where(Room.room_name.like(TEST_ROOM_PREFIX + "%")))
+
+        # Test members; their goals and metrics go too (ON DELETE CASCADE)
         db.execute(delete(Member).where(Member.email.like("%" + TEST_DOMAIN)))
         db.commit()
 
@@ -190,6 +221,61 @@ print(f"Latest: {latest.recorded_at:%Y-%m-%d %H:%M}, weight {latest.weight_kg} k
 
 # Member with no readings
 print("Latest for Ben:", get_latest_health_metric(ben_id))
+
+
+# ---------- PT session booking ----------
+
+print("\n== Book PT session ==")
+
+# Test trainers, rooms and availability (9:00-17:00, one week from today)
+day = datetime.combine(date.today() + timedelta(days=7), datetime.min.time())
+
+def at(hour: int, minute: int = 0) -> datetime:
+    return day.replace(hour=hour, minute=minute)
+
+with SessionLocal() as db:
+    t1 = Trainer(first_name="Tara", last_name=TEST_TRAINER_LAST_NAME)
+    t2 = Trainer(first_name="Omar", last_name=TEST_TRAINER_LAST_NAME)
+    r1 = Room(room_name=TEST_ROOM_PREFIX + " A", capacity=5)
+    r2 = Room(room_name=TEST_ROOM_PREFIX + " B", capacity=5)
+    db.add_all([t1, t2, r1, r2])
+    db.flush()
+    db.add_all([
+        TrainerAvailability(trainer_id=t1.trainer_id, start_time=at(9), end_time=at(17)),
+        TrainerAvailability(trainer_id=t2.trainer_id, start_time=at(9), end_time=at(17))
+    ])
+    db.commit()
+    t1_id, t2_id, r1_id, r2_id = t1.trainer_id, t2.trainer_id, r1.room_id, r2.room_id
+
+# Success: Ana with Tara in room A, 10:00-11:00
+print(book_pt_session(ana_id, t1_id, r1_id, at(10), at(11)))
+
+# Trainer already busy (Tara, overlapping time)
+print(book_pt_session(ben_id, t1_id, r2_id, at(10, 30), at(11, 30)))
+
+# Room already booked (room A, overlapping time)
+print(book_pt_session(ben_id, t2_id, r1_id, at(10, 30), at(11, 30)))
+
+# Member already busy (Ana, overlapping time)
+print(book_pt_session(ana_id, t2_id, r2_id, at(10, 30), at(11, 30)))
+
+# Success: Ben with Omar in room B at the same time (nothing shared)
+print(book_pt_session(ben_id, t2_id, r2_id, at(10, 30), at(11, 30)))
+
+# Success: back-to-back session right after Ana's first one
+print(book_pt_session(ana_id, t1_id, r1_id, at(11), at(12)))
+
+# Outside the trainer's availability (runs past 17:00)
+print(book_pt_session(ana_id, t1_id, r1_id, at(16, 30), at(17, 30)))
+
+# In the past
+print(book_pt_session(ana_id, t1_id, r1_id, datetime(2026, 1, 5, 10), datetime(2026, 1, 5, 11)))
+
+# End before start
+print(book_pt_session(ana_id, t1_id, r1_id, at(14), at(13)))
+
+# Trainer does not exist
+print(book_pt_session(ana_id, 999999, r1_id, at(14), at(15)))
 
 
 clean_up()

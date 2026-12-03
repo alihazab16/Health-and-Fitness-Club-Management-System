@@ -8,6 +8,10 @@ from app.database import SessionLocal
 from app.models.fitness_goal import FitnessGoal
 from app.models.health_metric import HealthMetric
 from app.models.member import Member
+from app.models.PTSession import PTSession
+from app.models.room import Room
+from app.models.trainer import Trainer
+from app.models.trainer_availability import TrainerAvailability
 
 # Allowed values, matching the CHECK constraint on member.gender
 GENDERS = ("Male", "Female", "Other", "Prefer not to say")
@@ -455,3 +459,106 @@ def get_latest_health_metric(member_id: int) -> HealthMetric | None:
             .order_by(HealthMetric.recorded_at.desc())
             .limit(1)
         ).first()
+
+
+def validate_pt_booking(
+    db,
+    member_id: int,
+    trainer_id: int,
+    room_id: int,
+    start_time: datetime,
+    end_time: datetime,
+    session_id: int | None = None
+) -> str | None:
+
+    # Time range
+    if start_time >= end_time:
+        return "Error: start time must be before end time"
+
+    if start_time <= datetime.now():
+        return "Error: sessions must be booked in the future"
+
+    # Member, trainer and room must exist
+    if db.get(Member, member_id) is None:
+        return "Error: member not found"
+
+    if db.get(Trainer, trainer_id) is None:
+        return "Error: trainer not found"
+
+    if db.get(Room, room_id) is None:
+        return "Error: room not found"
+
+    # One availability slot must cover the whole session
+    available = db.scalar(
+        select(TrainerAvailability.availability_id).where(
+            TrainerAvailability.trainer_id == trainer_id,
+            TrainerAvailability.start_time <= start_time,
+            TrainerAvailability.end_time >= end_time
+        ).limit(1)
+    )
+
+    if available is None:
+        return "Error: trainer is not available at that time"
+
+    # Scheduled sessions that overlap the requested time.
+    # Two ranges overlap when each one starts before the other ends.
+    overlapping = select(PTSession.session_id).where(
+        PTSession.status == "Scheduled",
+        PTSession.start_time < end_time,
+        PTSession.end_time > start_time
+    )
+
+    # When rescheduling, ignore the session being moved
+    if session_id is not None:
+        overlapping = overlapping.where(PTSession.session_id != session_id)
+
+    if db.scalar(overlapping.where(PTSession.trainer_id == trainer_id).limit(1)) is not None:
+        return "Error: trainer already has a session at that time"
+
+    if db.scalar(overlapping.where(PTSession.room_id == room_id).limit(1)) is not None:
+        return "Error: room is already booked at that time"
+
+    if db.scalar(overlapping.where(PTSession.member_id == member_id).limit(1)) is not None:
+        return "Error: you already have a session at that time"
+
+    return None
+
+
+def book_pt_session(
+    member_id: int,
+    trainer_id: int,
+    room_id: int,
+    start_time: datetime,
+    end_time: datetime
+) -> str:
+
+    with SessionLocal() as db:
+
+        # Check every booking rule before saving anything
+        error = validate_pt_booking(
+            db, member_id, trainer_id, room_id, start_time, end_time
+        )
+
+        if error is not None:
+            return error
+
+        # Create the session (the Books relationship)
+        session = PTSession(
+            member_id=member_id,
+            trainer_id=trainer_id,
+            room_id=room_id,
+            start_time=start_time,
+            end_time=end_time,
+            status="Scheduled"
+        )
+
+        db.add(session)
+
+        # Save in PostgreSQL; undo the whole transaction if a constraint fails
+        try:
+            db.commit()
+        except (IntegrityError, DataError):
+            db.rollback()
+            return "Error: booking was rejected by the database"
+
+        return f"PT session booked successfully. Session ID: {session.session_id}"

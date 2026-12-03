@@ -6,5 +6,6 @@ from app.member.member import (
     view_fitness_goals,
     log_health_metric,
     view_health_history,
-    get_latest_health_metric
+    get_latest_health_metric,
+    book_pt_session
 )
