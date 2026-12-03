@@ -3,3 +3,65 @@ Suggesting File names and variables we have to incorporate go here(
     project add all the important ones in here that you know are going to be used more than once):
 
     
+
+==================== MEMBER PART ====================
+
+TABLES (lowercase snake_case, created by SQLAlchemy)
+    member
+        member_id (PK), first_name, last_name, email (UNIQUE, stored lowercase),
+        phone, date_of_birth, gender, registered_on
+        gender values: 'Male', 'Female', 'Other', 'Prefer not to say'
+        age is NOT a column: use the Member.age property
+    fitness_goal
+        goal_id (PK), member_id (FK -> member), goal_type, target_value, unit,
+        status, start_date, target_date
+        status values: 'Active', 'Achieved', 'Abandoned'
+    health_metric   (weak entity)
+        PK = (member_id, recorded_at), weight_kg, height_cm, heart_rate_bpm,
+        body_fat_pct, notes
+    class_registration   (planned, needs fitness_class on main)
+        PK = (member_id, class_id), registered_at, reg_status
+        reg_status values: 'Registered', 'Cancelled'
+
+MODELS
+    from app.models.member import Member
+    from app.models.fitness_goal import FitnessGoal
+    from app.models.health_metric import HealthMetric
+    Relationships: member.goals, member.health_metrics (goal.member, metric.member)
+
+PT SESSION STATUS (pt_session.status)
+    'Scheduled'  = booked; blocks the trainer, room and member for that time
+    'Cancelled'  = kept as history; does not block anything
+    (same words as fitness_class.status)
+
+FOR THE TRAINER: MEMBER LOOKUP (read-only)
+    from app.member.member import get_latest_health_metric, view_fitness_goals
+    get_latest_health_metric(member_id) -> HealthMetric or None
+    view_fitness_goals(member_id) -> list[FitnessGoal], Active goals first
+        (current goal = first item with status 'Active')
+    Name search: index idx_member_last_name_lower is on lower(last_name).
+    Write the search like this so the index is used (not ILIKE):
+        func.lower(Member.last_name) == name.lower()
+        func.lower(Member.last_name).like(prefix.lower() + "%")
+    Note: app/trainer/__init__.py imports lookup_member, but the function in
+    trainer.py is named Member_lookUp, so "import app.trainer" currently fails.
+
+FOR THE ADMIN
+    PT booking (validate_pt_booking in app/member/member.py) checks pt_session
+    for trainer, room and member clashes, and will also check fitness_class
+    once it is on main. validate_class does not check pt_session yet, so a
+    class could be created on top of a booked PT session.
+
+MEMBER FUNCTIONS (app/member/member.py, also importable from app.member)
+    register_member, update_member_profile,
+    set_fitness_goal, update_fitness_goal, view_fitness_goals,
+    log_health_metric, view_health_history, get_latest_health_metric,
+    book_pt_session, reschedule_pt_session, cancel_pt_session, view_my_pt_sessions
+    All return "Error: ..." or a success message, like trainer.py.
+
+SCRIPTS (run from the repo folder)
+    python -m scripts.create_member_db      build all registered tables + indexes
+    python -m scripts.seed_member           sample members, goals, metrics, sessions
+    python -m scripts.explain_member_search EXPLAIN demo for the name-search index
+    python -m app.member.menu               Member CLI menu
+    For app/main.py: from app.member.menu import member_menu
