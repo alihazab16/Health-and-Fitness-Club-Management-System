@@ -562,3 +562,106 @@ def book_pt_session(
             return "Error: booking was rejected by the database"
 
         return f"PT session booked successfully. Session ID: {session.session_id}"
+
+
+def find_own_upcoming_session(db, member_id: int, session_id: int):
+
+    # Returns (session, None) if the member may change it, else (None, error)
+    session = db.get(PTSession, session_id)
+
+    # A member may only change their own sessions
+    if session is None or session.member_id != member_id:
+        return None, "Error: session not found for this member"
+
+    if session.status != "Scheduled":
+        return None, "Error: only scheduled sessions can be changed"
+
+    if session.start_time <= datetime.now():
+        return None, "Error: sessions that have already started cannot be changed"
+
+    return session, None
+
+
+def reschedule_pt_session(
+    member_id: int,
+    session_id: int,
+    new_start: datetime,
+    new_end: datetime,
+    new_room_id: int | None = None
+) -> str:
+
+    with SessionLocal() as db:
+
+        session, error = find_own_upcoming_session(db, member_id, session_id)
+
+        if error is not None:
+            return error
+
+        # Same trainer; keep the current room unless a new one is given
+        room_id = new_room_id if new_room_id is not None else session.room_id
+
+        # Same rules as a new booking, ignoring this session's old time
+        error = validate_pt_booking(
+            db,
+            member_id,
+            session.trainer_id,
+            room_id,
+            new_start,
+            new_end,
+            session_id=session_id
+        )
+
+        if error is not None:
+            return error
+
+        # Move the session; the ORM turns this into an UPDATE
+        session.start_time = new_start
+        session.end_time = new_end
+        session.room_id = room_id
+
+        # Save in PostgreSQL; undo the whole transaction if a constraint fails
+        try:
+            db.commit()
+        except (IntegrityError, DataError):
+            db.rollback()
+            return "Error: reschedule was rejected by the database"
+
+        return "PT session rescheduled successfully."
+
+
+def cancel_pt_session(member_id: int, session_id: int) -> str:
+
+    with SessionLocal() as db:
+
+        session, error = find_own_upcoming_session(db, member_id, session_id)
+
+        if error is not None:
+            return error
+
+        # Keep the row as history; it no longer blocks the time slot
+        session.status = "Cancelled"
+
+        db.commit()
+
+        return "PT session cancelled successfully."
+
+
+def view_my_pt_sessions(member_id: int):
+
+    with SessionLocal() as db:
+
+        # Upcoming scheduled sessions with trainer and room details (joins)
+        rows = db.execute(
+            select(PTSession, Trainer, Room)
+            .join(Trainer, PTSession.trainer_id == Trainer.trainer_id)
+            .join(Room, PTSession.room_id == Room.room_id)
+            .where(
+                PTSession.member_id == member_id,
+                PTSession.status == "Scheduled",
+                PTSession.start_time > datetime.now()
+            )
+            .order_by(PTSession.start_time)
+        ).all()
+
+        # Each row has .PTSession, .Trainer and .Room
+        return list(rows)

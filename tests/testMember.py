@@ -18,7 +18,10 @@ from app.member import (
     log_health_metric,
     view_health_history,
     get_latest_health_metric,
-    book_pt_session
+    book_pt_session,
+    reschedule_pt_session,
+    cancel_pt_session,
+    view_my_pt_sessions
 )
 
 
@@ -276,6 +279,61 @@ print(book_pt_session(ana_id, t1_id, r1_id, at(14), at(13)))
 
 # Trainer does not exist
 print(book_pt_session(ana_id, 999999, r1_id, at(14), at(15)))
+
+
+# ---------- PT session reschedule / cancel ----------
+
+print("\n== Reschedule and cancel PT session ==")
+
+def show_sessions(member_id: int):
+    for row in view_my_pt_sessions(member_id):
+        s = row.PTSession
+        print(f"   -> #{s.session_id} {s.start_time:%Y-%m-%d %H:%M}-{s.end_time:%H:%M} "
+              f"with {row.Trainer.full_name} in {row.Room.room_name}")
+
+# Ana's two sessions (10:00 and 11:00 with Tara in room A)
+first, second = [row.PTSession.session_id for row in view_my_pt_sessions(ana_id)]
+
+# Success: move the 10:00 session to 14:00
+print(reschedule_pt_session(ana_id, first, at(14), at(15)))
+
+# Success: shift the 11:00 session by 30 minutes (overlaps only its own old time)
+print(reschedule_pt_session(ana_id, second, at(11, 30), at(12, 30)))
+
+# Room B is taken by Ben at 10:30
+print(reschedule_pt_session(ana_id, second, at(10, 30), at(11, 30), new_room_id=r2_id))
+
+# Outside the trainer's availability
+print(reschedule_pt_session(ana_id, first, at(18), at(19)))
+
+# Ben tries to move Ana's session
+print(reschedule_pt_session(ben_id, first, at(15), at(16)))
+
+show_sessions(ana_id)
+
+# Success: cancel the 14:00 session
+print(cancel_pt_session(ana_id, first))
+
+# Cancel or move it again
+print(cancel_pt_session(ana_id, first))
+print(reschedule_pt_session(ana_id, first, at(15), at(16)))
+
+# The cancelled slot is free again: Ben books Tara at 14:00 in room A
+print(book_pt_session(ben_id, t1_id, r1_id, at(14), at(15)))
+
+# A session that already started cannot be changed
+with SessionLocal() as db:
+    past = PTSession(member_id=ana_id, trainer_id=t1_id, room_id=r1_id,
+                     start_time=datetime.now() - timedelta(hours=1),
+                     end_time=datetime.now() + timedelta(hours=1),
+                     status="Scheduled")
+    db.add(past)
+    db.commit()
+    past_id = past.session_id
+print(cancel_pt_session(ana_id, past_id))
+
+# Upcoming sessions: only the 11:30 one is left for Ana
+show_sessions(ana_id)
 
 
 clean_up()
