@@ -4,7 +4,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 
 class Room(Base):
-    __tablename__ = "Room"
+    __tablename__ = "room"
 
     room_id : Mapped[int] = mapped_column(
         Integer,
@@ -16,7 +16,7 @@ class Room(Base):
         nullable=False
     )
 
-    room_name : Mapped[int] = mapped_column(
+    room_name : Mapped[str] = mapped_column(
         String(100),
         nullable=False
     )
