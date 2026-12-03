@@ -14,6 +14,7 @@ from app.database import Base
 
 if TYPE_CHECKING:
     from app.models.fitness_goal import FitnessGoal
+    from app.models.health_metric import HealthMetric
 
 
 class Member(Base):
@@ -71,6 +72,15 @@ class Member(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
         order_by="FitnessGoal.start_date"
+    )
+
+        # Identifying Records relationship: member.health_metrics is the
+        # member's full history, oldest reading first
+    health_metrics: Mapped[list["HealthMetric"]] = relationship(
+        back_populates="member",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="HealthMetric.recorded_at"
     )
 
     __table_args__ = (
