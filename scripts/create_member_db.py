@@ -15,6 +15,12 @@ def create_member_tables():
     # Existing tables are skipped, so running this again is safe.
     Base.metadata.create_all(bind=engine)
 
+    # create_all only adds indexes when it creates a table, so also add
+    # any index that was declared later on a table that already existed
+    for table in Base.metadata.sorted_tables:
+        for index in table.indexes:
+            index.create(bind=engine, checkfirst=True)
+
     # Show what is now in the database
     tables = sorted(inspect(engine).get_table_names())
     print("Tables in the database:", ", ".join(tables))

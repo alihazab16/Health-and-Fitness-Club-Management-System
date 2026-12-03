@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import (
     CheckConstraint,
     Date,
+    Index,
     Integer,
     String,
     func
@@ -119,3 +120,15 @@ class Member(Base):
             self.date_of_birth.day
         )
         return today.year - self.date_of_birth.year - (0 if birthday_passed else 1)
+
+
+# Index for the trainer's case-insensitive name search.
+# It stores lower(last_name), so a search written as
+#   lower(last_name) = lower('Smith')   or   lower(last_name) LIKE 'smi%'
+# can find matching members without scanning the whole table.
+# text_pattern_ops lets the LIKE 'prefix%' search use it as well.
+Index(
+    "idx_member_last_name_lower",
+    func.lower(Member.last_name).label("lower_last_name"),
+    postgresql_ops={"lower_last_name": "text_pattern_ops"}
+)
