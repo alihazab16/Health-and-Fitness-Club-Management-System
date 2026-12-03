@@ -5,6 +5,7 @@ from app.models.room import Room
 from app.models.PTSession import PTSession
 # Member models
 from app.models.member import Member
+from app.models.fitness_goal import FitnessGoal
 
 
 # Admin models

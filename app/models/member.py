@@ -1,4 +1,5 @@
 from datetime import date
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
@@ -7,9 +8,12 @@ from sqlalchemy import (
     String,
     func
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+if TYPE_CHECKING:
+    from app.models.fitness_goal import FitnessGoal
 
 
 class Member(Base):
@@ -58,6 +62,15 @@ class Member(Base):
         Date,
         nullable=False,
         server_default=func.current_date()
+    )
+
+        # One-to-many Sets relationship: member.goals lists this member's goals
+        # passive_deletes lets PostgreSQL's ON DELETE CASCADE remove them
+    goals: Mapped[list["FitnessGoal"]] = relationship(
+        back_populates="member",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="FitnessGoal.start_date"
     )
 
     __table_args__ = (
