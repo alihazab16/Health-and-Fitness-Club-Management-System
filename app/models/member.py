@@ -1,0 +1,98 @@
+from datetime import date
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    Integer,
+    String,
+    func
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+
+class Member(Base):
+    __tablename__ = "member"
+
+    member_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True
+    )
+
+    first_name: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False
+    )
+
+    last_name: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False
+    )
+
+        # Each email can belong to only one member
+    email: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        unique=True
+    )
+
+        # Phone is optional contact info
+    phone: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True
+    )
+
+    date_of_birth: Mapped[date] = mapped_column(
+        Date,
+        nullable=False
+    )
+
+    gender: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False
+    )
+
+        # Filled in by PostgreSQL when the member registers
+    registered_on: Mapped[date] = mapped_column(
+        Date,
+        nullable=False,
+        server_default=func.current_date()
+    )
+
+    __table_args__ = (
+        # Names cannot be empty strings
+        CheckConstraint(
+            "first_name <> '' AND last_name <> ''",
+            name="check_member_names_not_empty"
+        ),
+        # Basic email shape: something@something
+        CheckConstraint(
+            "email LIKE '%_@_%'",
+            name="check_member_email_format"
+        ),
+        # Gender limited to a fixed set of values
+        CheckConstraint(
+            "gender IN ('Male', 'Female', 'Other', 'Prefer not to say')",
+            name="check_member_gender"
+        ),
+        # A member must be born before they register
+        CheckConstraint(
+            "date_of_birth < registered_on",
+            name="check_member_birth_before_registration"
+        ),
+    )
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
+
+        # Age is a derived attribute: computed from date_of_birth, never stored
+    @property
+    def age(self) -> int:
+        today = date.today()
+        birthday_passed = (today.month, today.day) >= (
+            self.date_of_birth.month,
+            self.date_of_birth.day
+        )
+        return today.year - self.date_of_birth.year - (0 if birthday_passed else 1)

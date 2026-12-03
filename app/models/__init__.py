@@ -4,6 +4,7 @@ from app.models.trainer_availability import TrainerAvailability
 from app.models.room import Room
 from app.models.PTSession import PTSession
 # Member models
+from app.models.member import Member
 
 
 # Admin models
