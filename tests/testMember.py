@@ -1,11 +1,11 @@
 
 from datetime import date
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.database import SessionLocal
 from app.models.member import Member
-from app.member import register_member
+from app.member import register_member, update_member_profile
 
 
 # Every test member uses this email domain so they can be removed afterwards
@@ -17,6 +17,20 @@ def clean_up():
     with SessionLocal() as db:
         db.execute(delete(Member).where(Member.email.like("%" + TEST_DOMAIN)))
         db.commit()
+
+
+def member_id_for(email: str) -> int:
+    # Find a test member's id from their email
+    with SessionLocal() as db:
+        return db.scalar(select(Member.member_id).where(Member.email == email))
+
+
+def show_member(member_id: int):
+    # Print the stored profile
+    with SessionLocal() as db:
+        m = db.get(Member, member_id)
+        print(f"   -> {m.full_name}, {m.email}, phone={m.phone}, "
+              f"born {m.date_of_birth}, age {m.age}, {m.gender}")
 
 
 clean_up()
@@ -50,6 +64,41 @@ print(register_member(
 print(register_member(
     "Sam", "Roy", "sam" + TEST_DOMAIN, date(2030, 1, 1), "Male"
 ))
+
+
+# ---------- Profile management ----------
+
+print("\n== Update profile ==")
+
+# A second member, so we can try to steal their email
+print(register_member(
+    "Ben", "Cho", "ben" + TEST_DOMAIN, date(1995, 8, 20), "Male"
+))
+
+ana_id = member_id_for("ana" + TEST_DOMAIN)
+
+# Success: change last name and phone
+print(update_member_profile(ana_id, last_name="Lee-Park", phone="613-555-0199"))
+show_member(ana_id)
+
+# Success: clear the phone number
+print(update_member_profile(ana_id, phone=""))
+show_member(ana_id)
+
+# Email already used by another member
+print(update_member_profile(ana_id, email="ben" + TEST_DOMAIN))
+
+# Member does not exist
+print(update_member_profile(999999, first_name="Ghost"))
+
+# Empty first name
+print(update_member_profile(ana_id, first_name="   "))
+
+# Invalid gender
+print(update_member_profile(ana_id, gender="X"))
+
+# Nothing to change
+print(update_member_profile(ana_id))
 
 
 clean_up()
