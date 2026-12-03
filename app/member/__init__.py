@@ -3,5 +3,8 @@ from app.member.member import (
     update_member_profile,
     set_fitness_goal,
     update_fitness_goal,
-    view_fitness_goals
+    view_fitness_goals,
+    log_health_metric,
+    view_health_history,
+    get_latest_health_metric
 )

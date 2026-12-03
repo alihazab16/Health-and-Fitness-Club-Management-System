@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
@@ -6,6 +6,7 @@ from sqlalchemy.exc import DataError, IntegrityError
 
 from app.database import SessionLocal
 from app.models.fitness_goal import FitnessGoal
+from app.models.health_metric import HealthMetric
 from app.models.member import Member
 
 # Allowed values, matching the CHECK constraint on member.gender
@@ -335,3 +336,122 @@ def view_fitness_goals(member_id: int) -> list[FitnessGoal]:
         ).all()
 
         return list(goals)
+
+
+def log_health_metric(
+    member_id: int,
+    weight_kg=None,
+    height_cm=None,
+    heart_rate_bpm=None,
+    body_fat_pct=None,
+    notes: str | None = None,
+    recorded_at: datetime | None = None
+) -> str:
+
+    # A reading must contain at least one measurement
+    if all(
+        value is None
+        for value in (weight_kg, height_cm, heart_rate_bpm, body_fat_pct)
+    ):
+        return "Error: enter at least one measurement"
+
+    # Convert and check each measurement that was given
+    weight = height = body_fat = heart_rate = None
+
+    if weight_kg is not None:
+        weight = to_positive_decimal(weight_kg)
+        if weight is None or weight >= 1000:
+            return "Error: weight must be a positive number of kg"
+
+    if height_cm is not None:
+        height = to_positive_decimal(height_cm)
+        if height is None or height >= 1000:
+            return "Error: height must be a positive number of cm"
+
+    if body_fat_pct is not None:
+        body_fat = to_positive_decimal(body_fat_pct)
+        if body_fat is None or body_fat >= 100:
+            return "Error: body fat must be between 0 and 100 percent"
+
+    if heart_rate_bpm is not None:
+        try:
+            heart_rate = int(heart_rate_bpm)
+        except (TypeError, ValueError):
+            return "Error: heart rate must be a whole number"
+        if not 20 <= heart_rate <= 250:
+            return "Error: heart rate must be between 20 and 250 bpm"
+
+    notes = (notes or "").strip() or None
+
+    if notes is not None and len(notes) > 255:
+        return "Error: notes are too long (255 characters max)"
+
+    # Readings can be back-dated but not in the future
+    if recorded_at is not None and recorded_at > datetime.now():
+        return "Error: reading time cannot be in the future"
+
+    with SessionLocal() as db:
+
+        member = db.get(Member, member_id)
+
+        if member is None:
+            return "Error: member not found"
+
+        # Weak entity: (member_id, recorded_at) is the primary key,
+        # so the same member cannot have two readings at the same time
+        if recorded_at is not None:
+            existing = db.get(HealthMetric, (member_id, recorded_at))
+
+            if existing is not None:
+                return "Error: a reading already exists at this time"
+
+        # Always a new row: history is never overwritten
+        metric = HealthMetric(
+            weight_kg=weight,
+            height_cm=height,
+            heart_rate_bpm=heart_rate,
+            body_fat_pct=body_fat,
+            notes=notes
+        )
+
+        # If no time is given, PostgreSQL fills in the current time
+        if recorded_at is not None:
+            metric.recorded_at = recorded_at
+
+        member.health_metrics.append(metric)
+
+        # Save in PostgreSQL; undo the whole transaction if a constraint fails
+        try:
+            db.commit()
+        except (IntegrityError, DataError):
+            db.rollback()
+            return "Error: reading was rejected by the database"
+
+        return f"Health metric recorded at {metric.recorded_at:%Y-%m-%d %H:%M}."
+
+
+def view_health_history(member_id: int) -> list[HealthMetric]:
+
+    with SessionLocal() as db:
+
+        # Every reading for this member, oldest first, to show the trend
+        history = db.scalars(
+            select(HealthMetric)
+            .where(HealthMetric.member_id == member_id)
+            .order_by(HealthMetric.recorded_at)
+        ).all()
+
+        return list(history)
+
+
+def get_latest_health_metric(member_id: int) -> HealthMetric | None:
+
+    with SessionLocal() as db:
+
+        # Most recent reading: sort newest first and keep one row
+        return db.scalars(
+            select(HealthMetric)
+            .where(HealthMetric.member_id == member_id)
+            .order_by(HealthMetric.recorded_at.desc())
+            .limit(1)
+        ).first()

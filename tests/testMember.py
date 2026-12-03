@@ -1,5 +1,5 @@
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import delete, select
 
@@ -10,7 +10,10 @@ from app.member import (
     update_member_profile,
     set_fitness_goal,
     update_fitness_goal,
-    view_fitness_goals
+    view_fitness_goals,
+    log_health_metric,
+    view_health_history,
+    get_latest_health_metric
 )
 
 
@@ -149,6 +152,44 @@ print(update_fitness_goal(ana_id, weight_goal.goal_id, status="Done"))
 for g in view_fitness_goals(ana_id):
     print(f"   -> #{g.goal_id} {g.goal_type}: {g.target_value} {g.unit}, "
           f"{g.status}, {g.start_date} to {g.target_date}")
+
+
+# ---------- Health history ----------
+
+print("\n== Health history ==")
+
+# Success: two back-dated readings and one taken now
+print(log_health_metric(ana_id, weight_kg=68.4, height_cm=167, recorded_at=datetime(2026, 10, 1, 8, 0)))
+print(log_health_metric(ana_id, weight_kg=67.1, body_fat_pct=24.5, recorded_at=datetime(2026, 11, 1, 8, 0)))
+print(log_health_metric(ana_id, weight_kg=66.0, heart_rate_bpm=68, notes="after warm-up"))
+
+# Same member, same time: rejected by the weak entity's primary key
+print(log_health_metric(ana_id, weight_kg=99, recorded_at=datetime(2026, 11, 1, 8, 0)))
+
+# No measurements
+print(log_health_metric(ana_id, notes="forgot to weigh in"))
+
+# Out-of-range values
+print(log_health_metric(ana_id, heart_rate_bpm=400))
+print(log_health_metric(ana_id, weight_kg="heavy"))
+
+# Reading time in the future
+print(log_health_metric(ana_id, weight_kg=65, recorded_at=datetime.now() + timedelta(days=1)))
+
+# Member does not exist
+print(log_health_metric(999999, weight_kg=70))
+
+# History: every reading kept, oldest first
+for h in view_health_history(ana_id):
+    print(f"   -> {h.recorded_at:%Y-%m-%d %H:%M}  weight={h.weight_kg} height={h.height_cm} "
+          f"hr={h.heart_rate_bpm} fat={h.body_fat_pct} notes={h.notes}")
+
+# Latest reading only
+latest = get_latest_health_metric(ana_id)
+print(f"Latest: {latest.recorded_at:%Y-%m-%d %H:%M}, weight {latest.weight_kg} kg")
+
+# Member with no readings
+print("Latest for Ben:", get_latest_health_metric(ben_id))
 
 
 clean_up()
