@@ -13,7 +13,7 @@ from app.database import Base
 
 class PTSession(Base):
 
-    __tablename__ = "PTSession"
+    __tablename__ = "pt_session"
 
     session_id : Mapped[int] = mapped_column(
         Integer,
@@ -38,12 +38,12 @@ class PTSession(Base):
         nullable=False
     )
 
-    start_time : Mapped[DateTime] = mapped_column(
+    start_time: Mapped[datetime] = mapped_column(
         DateTime,
         nullable=False
     )
 
-    end_time : Mapped[DateTime] = mapped_column(
+    end_time: Mapped[datetime] = mapped_column(
         DateTime,
         nullable=False
     )
