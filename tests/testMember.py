@@ -1,11 +1,17 @@
 
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import delete, select
 
 from app.database import SessionLocal
 from app.models.member import Member
-from app.member import register_member, update_member_profile
+from app.member import (
+    register_member,
+    update_member_profile,
+    set_fitness_goal,
+    update_fitness_goal,
+    view_fitness_goals
+)
 
 
 # Every test member uses this email domain so they can be removed afterwards
@@ -99,6 +105,50 @@ print(update_member_profile(ana_id, gender="X"))
 
 # Nothing to change
 print(update_member_profile(ana_id))
+
+
+# ---------- Fitness goals ----------
+
+print("\n== Fitness goals ==")
+
+ben_id = member_id_for("ben" + TEST_DOMAIN)
+
+# Success: two goals for Ana, one for Ben
+print(set_fitness_goal(ana_id, "Weight", 65.5, "kg", date.today() + timedelta(days=90)))
+print(set_fitness_goal(ana_id, "Body Fat", "22", "%"))
+print(set_fitness_goal(ben_id, "5K Run Time", 25, "min"))
+
+# Goal for a member who does not exist
+print(set_fitness_goal(999999, "Weight", 70, "kg"))
+
+# Target value not positive
+print(set_fitness_goal(ana_id, "Weight", -3, "kg"))
+
+# Target date in the past
+print(set_fitness_goal(ana_id, "Weight", 60, "kg", date(2020, 1, 1)))
+
+weight_goal, fat_goal = sorted(
+    (g for g in view_fitness_goals(ana_id)), key=lambda g: g.goal_id
+)
+ben_goal = view_fitness_goals(ben_id)[0]
+
+# Success: change the target, then mark a goal achieved
+print(update_fitness_goal(ana_id, weight_goal.goal_id, target_value=63))
+print(update_fitness_goal(ana_id, fat_goal.goal_id, status="Achieved"))
+
+# Changing a goal that is no longer active
+print(update_fitness_goal(ana_id, fat_goal.goal_id, target_value=20))
+
+# Changing another member's goal
+print(update_fitness_goal(ana_id, ben_goal.goal_id, status="Abandoned"))
+
+# Invalid status
+print(update_fitness_goal(ana_id, weight_goal.goal_id, status="Done"))
+
+# View goals: active first
+for g in view_fitness_goals(ana_id):
+    print(f"   -> #{g.goal_id} {g.goal_type}: {g.target_value} {g.unit}, "
+          f"{g.status}, {g.start_date} to {g.target_date}")
 
 
 clean_up()

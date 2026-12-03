@@ -1,1 +1,7 @@
-from app.member.member import register_member, update_member_profile
+from app.member.member import (
+    register_member,
+    update_member_profile,
+    set_fitness_goal,
+    update_fitness_goal,
+    view_fitness_goals
+)
