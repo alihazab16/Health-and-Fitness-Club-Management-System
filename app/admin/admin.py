@@ -1,5 +1,5 @@
 from sqlalchemy import select
-
+from app.models.PTSession import PTSession
 
 from datetime import datetime
 
@@ -213,6 +213,27 @@ def validate_class(
 
     if trainer_conflict is not None:
         return "Error: trainer is already booked"
+
+    # Check for overlapping personal training sessions
+    pt_conflicts = select(PTSession).where(
+        PTSession.status == "Scheduled",
+        PTSession.start_time < end_time,
+        PTSession.end_time > start_time
+    )
+
+    room_conflict = db.scalars(
+        pt_conflicts.where(PTSession.room_id == room_id)
+    ).first()
+
+    if room_conflict is not None:
+        return "Error: room is booked for a PT session"
+
+    trainer_conflict = db.scalars(
+        pt_conflicts.where(PTSession.trainer_id == trainer_id)
+    ).first()
+
+    if trainer_conflict is not None:
+        return "Error: trainer is booked for a PT session"
 
     return None
 
