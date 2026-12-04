@@ -1,3 +1,24 @@
+### Video link https://youtube.com
+
+## Compile and run
+
+From the project root, create and activate a virtual environment, then install
+the dependencies:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+Create a `.env` file in the project root and set `DATABASE_URL` to your
+PostgreSQL connection URL:
+
+```text
+DATABASE_URL=postgresql+psycopg://username:password@localhost:5432/database_name
+```
+
+
 # Health-and-Fitness-Club-Management-System
 
 The objective of this project is to design and implement a functional Health and Fitness Club
