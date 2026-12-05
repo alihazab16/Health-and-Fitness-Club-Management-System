@@ -23,7 +23,11 @@ from app.member import (
     book_pt_session,
     reschedule_pt_session,
     cancel_pt_session,
-    view_my_pt_sessions
+    view_my_pt_sessions,
+    view_available_classes,
+    register_for_class,
+    cancel_class_registration,
+    view_my_classes
 )
 
 
@@ -373,6 +377,86 @@ print(book_pt_session(ana_id, t1_id, r2_id, at(12, 30), at(13, 30)))
 
 # Success: a cancelled class does not block (room A at 16:00)
 print(book_pt_session(ana_id, t1_id, r1_id, at(16), at(17)))
+
+
+# ---------- Group class registration ----------
+
+print("\n== Group class registration ==")
+
+# Three more test classes: Core overlaps Spin, HIIT has only 2 seats,
+# and one class has already started
+with SessionLocal() as db:
+    core = FitnessClass(class_name="Test Core", trainer_id=t1_id, room_id=r1_id,
+                        admin_id=admin_id, start_time=at(13, 30), end_time=at(14, 30),
+                        capacity=5, status="Scheduled")
+    hiit = FitnessClass(class_name="Test HIIT", trainer_id=t2_id, room_id=r2_id,
+                        admin_id=admin_id, start_time=at(15), end_time=at(16),
+                        capacity=2, status="Scheduled")
+    started = FitnessClass(class_name="Test Started", trainer_id=t2_id, room_id=r2_id,
+                           admin_id=admin_id, start_time=datetime.now() - timedelta(minutes=30),
+                           end_time=datetime.now() + timedelta(minutes=30),
+                           capacity=5, status="Scheduled")
+    db.add_all([core, hiit, started])
+    db.commit()
+    core_id, hiit_id, started_id = core.class_id, hiit.class_id, started.class_id
+
+with SessionLocal() as db:
+    spin_id = db.scalar(select(FitnessClass.class_id).where(FitnessClass.class_name == "Test Spin"))
+    yoga_id = db.scalar(select(FitnessClass.class_id).where(FitnessClass.class_name == "Test Yoga"))
+
+print(register_member("Cy", "Moss", "cy" + TEST_DOMAIN, date(1998, 4, 4), "Other"))
+cy_id = member_id_for("cy" + TEST_DOMAIN)
+
+# Success: Ana joins Spin (13:00-14:00)
+print(register_for_class(ana_id, spin_id))
+
+# Already registered
+print(register_for_class(ana_id, spin_id))
+
+# Class was cancelled by the admin
+print(register_for_class(ana_id, yoga_id))
+
+# Overlaps another class Ana is in (Core 13:30 vs Spin 13:00)
+print(register_for_class(ana_id, core_id))
+
+# Overlaps Ben's PT session (Core 13:30-14:30 vs PT 14:00-15:00)
+print(register_for_class(ben_id, core_id))
+
+# Capacity: HIIT has 2 seats
+print(register_for_class(ana_id, hiit_id))
+print(register_for_class(cy_id, hiit_id))
+print(register_for_class(ben_id, hiit_id))
+
+# Cy cancels, freeing a seat for Ben
+print(cancel_class_registration(cy_id, hiit_id))
+print(register_for_class(ben_id, hiit_id))
+
+# Cy tries to come back, but the class is full again
+print(register_for_class(cy_id, hiit_id))
+
+# Class already started / does not exist
+print(register_for_class(cy_id, started_id))
+print(register_for_class(cy_id, 999999))
+
+# Cancel a class you are not registered for
+print(cancel_class_registration(ben_id, spin_id))
+
+# PT booking now also respects class registrations:
+# Ana is in HIIT 15:00-16:00, so a PT session then is refused
+print(book_pt_session(ana_id, t1_id, r1_id, at(15), at(16)))
+
+# Ana's upcoming classes
+for row in view_my_classes(ana_id):
+    c = row.FitnessClass
+    print(f"   -> {c.class_name} {c.start_time:%H:%M}-{c.end_time:%H:%M} "
+          f"with {row.Trainer.full_name} in {row.Room.room_name}")
+
+# Open classes with seats taken (test classes only)
+for row in view_available_classes():
+    c = row.FitnessClass
+    if c.class_name.startswith("Test"):
+        print(f"   open: {c.class_name} {c.start_time:%H:%M} "
+              f"{row.seats_taken}/{c.capacity} seats taken")
 
 
 clean_up()

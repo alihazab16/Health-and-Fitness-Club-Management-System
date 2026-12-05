@@ -10,5 +10,9 @@ from app.member.member import (
     book_pt_session,
     reschedule_pt_session,
     cancel_pt_session,
-    view_my_pt_sessions
+    view_my_pt_sessions,
+    view_available_classes,
+    register_for_class,
+    cancel_class_registration,
+    view_my_classes
 )
