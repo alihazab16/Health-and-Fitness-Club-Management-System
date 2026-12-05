@@ -2,7 +2,7 @@
 from datetime import datetime
 
 from sqlalchemy import select, text
-
+from app.models.PTSession import PTSession
 from app.database import SessionLocal
 from app.models.admin_staff import AdminStaff
 from app.models.equipment import Equipment
@@ -19,7 +19,8 @@ from app.admin.admin import (
     view_classes,
     update_class,
     cancel_class,
-    change_class_room
+    change_class_room,
+    change_pt_session_room
 )
 
 
@@ -290,12 +291,40 @@ def class_menu():
             print("Error: invalid number or date format")
 
 
+
+def display_pt_sessions():
+
+    with SessionLocal() as db:
+        sessions = db.scalars(
+            select(PTSession).where(
+                PTSession.status == "Scheduled",
+                PTSession.start_time > datetime.now()
+            ).order_by(PTSession.start_time)
+        ).all()
+
+        if not sessions:
+            print("No upcoming PT sessions found.")
+
+        for session in sessions:
+            print(
+                "\nSession ID:", session.session_id,
+                "\nMember ID:", session.member_id,
+                "\nTrainer ID:", session.trainer_id,
+                "\nRoom ID:", session.room_id,
+                "\nStart:", session.start_time,
+                "\nEnd:", session.end_time,
+                "\nStatus:", session.status
+            )
+
+
 def room_menu():
 
     while True:
         print("\n--- Room Booking ---")
         print("1. View rooms")
         print("2. Change fitness class room")
+        print("3. Change PT session room")
+        print("4. View upcoming PT sessions")
         print("0. Back")
 
         choice = input("Enter choice: ").strip()
@@ -313,6 +342,20 @@ def room_menu():
 
                 print(change_class_room(class_id, room_id))
 
+            elif choice == "3":
+                display_pt_sessions()
+                session_id = read_int("PT session ID: ")
+
+                view_rooms()
+                room_id = read_int("New room ID: ")
+
+                print(change_pt_session_room(
+                    session_id, room_id
+                ))
+
+            elif choice == "4":
+                display_pt_sessions()
+
             elif choice == "0":
                 return
 
@@ -321,6 +364,7 @@ def room_menu():
 
         except ValueError:
             print("Error: enter a valid number")
+
 
 
 def admin_menu():

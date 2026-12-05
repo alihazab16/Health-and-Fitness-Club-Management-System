@@ -1,5 +1,5 @@
 from sqlalchemy import select
-
+from app.models.PTSession import PTSession
 
 from datetime import datetime
 
@@ -214,6 +214,27 @@ def validate_class(
     if trainer_conflict is not None:
         return "Error: trainer is already booked"
 
+    # Check for overlapping personal training sessions
+    pt_conflicts = select(PTSession).where(
+        PTSession.status == "Scheduled",
+        PTSession.start_time < end_time,
+        PTSession.end_time > start_time
+    )
+
+    room_conflict = db.scalars(
+        pt_conflicts.where(PTSession.room_id == room_id)
+    ).first()
+
+    if room_conflict is not None:
+        return "Error: room is booked for a PT session"
+
+    trainer_conflict = db.scalars(
+        pt_conflicts.where(PTSession.trainer_id == trainer_id)
+    ).first()
+
+    if trainer_conflict is not None:
+        return "Error: trainer is booked for a PT session"
+
     return None
 
 
@@ -363,6 +384,64 @@ def change_class_room(class_id: int, room_id: int) -> str:
         db.commit()
 
         return "Class room updated successfully."
+
+
+
+
+
+def change_pt_session_room(session_id: int, room_id: int) -> str:
+
+    with SessionLocal() as db:
+
+        session = db.get(PTSession, session_id)
+
+        if session is None:
+            return "Error: PT session not found"
+
+        if session.status != "Scheduled":
+            return "Error: only scheduled sessions can be changed"
+
+        if session.start_time <= datetime.now():
+            return "Error: session has already started"
+
+        room = db.get(Room, room_id)
+
+        if room is None:
+            return "Error: room not found"
+
+        # Check for other PT sessions in the requested room
+        pt_conflict = db.scalars(
+            select(PTSession).where(
+                PTSession.session_id != session_id,
+                PTSession.room_id == room_id,
+                PTSession.status == "Scheduled",
+                PTSession.start_time < session.end_time,
+                PTSession.end_time > session.start_time
+            )
+        ).first()
+
+        if pt_conflict is not None:
+            return "Error: room is booked for a PT session"
+
+        # Check for overlapping fitness classes
+        class_conflict = db.scalars(
+            select(FitnessClass).where(
+                FitnessClass.room_id == room_id,
+                FitnessClass.status != "Cancelled",
+                FitnessClass.start_time < session.end_time,
+                FitnessClass.end_time > session.start_time
+            )
+        ).first()
+
+        if class_conflict is not None:
+            return "Error: room is booked for a fitness class"
+
+        session.room_id = room_id
+
+        db.commit()
+
+        return "PT session room updated successfully."
+
 
 
 

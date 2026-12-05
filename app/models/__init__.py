@@ -10,3 +10,7 @@ from app.models.health_metric import HealthMetric
 
 
 # Admin models
+from app.models.admin_staff import AdminStaff
+from app.models.equipment import Equipment
+from app.models.maintenance_record import MaintenanceRecord
+from app.models.fitness_class import FitnessClass

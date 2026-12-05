@@ -12,7 +12,7 @@ SELECT
     m.assigned_to
 FROM maintenance_record m
 JOIN equipment e ON m.equipment_id = e.equipment_id
-JOIN "Room" r ON e.room_id = r.room_id
+JOIN room r ON e.room_id = r.room_id
 WHERE m.status <> 'Resolved';
 
 
@@ -44,3 +44,6 @@ EXECUTE FUNCTION set_maintenance_resolved_at();
 -- Index for equipment maintenance searches
 CREATE INDEX IF NOT EXISTS idx_maintenance_equipment
 ON maintenance_record(equipment_id);
+
+
+

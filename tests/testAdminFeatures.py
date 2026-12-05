@@ -15,7 +15,7 @@ with engine.connect() as connection:
         """)).scalar_one()
 
         room_id = connection.execute(text("""
-            INSERT INTO "Room" (room_name, capacity)
+            INSERT INTO room (room_name, capacity)
             VALUES ('Test Gym', 30)
             RETURNING room_id
         """)).scalar_one()
@@ -127,3 +127,6 @@ with engine.connect() as connection:
         print("Temporary test data rolled back")
 
 print("All admin database feature tests passed")
+
+
+
