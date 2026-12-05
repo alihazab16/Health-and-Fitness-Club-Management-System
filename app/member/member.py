@@ -10,6 +10,7 @@ from app.models.fitness_class import FitnessClass
 from app.models.fitness_goal import FitnessGoal
 from app.models.health_metric import HealthMetric
 from app.models.member import Member
+from app.models.member_dashboard import MemberDashboard
 from app.models.PTSession import PTSession
 from app.models.room import Room
 from app.models.trainer import Trainer
@@ -866,3 +867,27 @@ def view_my_classes(member_id: int):
 
         # Each row has .FitnessClass, .Trainer and .Room
         return list(rows)
+
+
+def get_dashboard(member_id: int) -> dict | None:
+
+    with SessionLocal() as db:
+
+        # One row from the member_dashboard view, read through the ORM
+        summary = db.get(MemberDashboard, member_id)
+
+    if summary is None:
+        return None
+
+    # Details behind the counts, from the existing member functions
+    active_goals = [
+        goal for goal in view_fitness_goals(member_id)
+        if goal.status == "Active"
+    ]
+
+    return {
+        "summary": summary,
+        "active_goals": active_goals,
+        "upcoming_sessions": view_my_pt_sessions(member_id),
+        "upcoming_classes": view_my_classes(member_id)
+    }

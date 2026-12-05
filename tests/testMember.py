@@ -27,8 +27,10 @@ from app.member import (
     view_available_classes,
     register_for_class,
     cancel_class_registration,
-    view_my_classes
+    view_my_classes,
+    get_dashboard
 )
+from app.models.class_registration import ClassRegistration
 
 
 # Every test member uses this email domain so they can be removed afterwards
@@ -457,6 +459,43 @@ for row in view_available_classes():
     if c.class_name.startswith("Test"):
         print(f"   open: {c.class_name} {c.start_time:%H:%M} "
               f"{row.seats_taken}/{c.capacity} seats taken")
+
+
+# ---------- Dashboard ----------
+
+print("\n== Dashboard ==")
+
+# A class Ana attended last week (inserted directly: registering for
+# a past class is not allowed through register_for_class)
+with SessionLocal() as db:
+    past_class = FitnessClass(class_name="Test Last Week", trainer_id=t2_id, room_id=r2_id,
+                              admin_id=admin_id,
+                              start_time=datetime.now() - timedelta(days=7),
+                              end_time=datetime.now() - timedelta(days=7) + timedelta(hours=1),
+                              capacity=5, status="Scheduled")
+    db.add(past_class)
+    db.flush()
+    db.add(ClassRegistration(member_id=ana_id, class_id=past_class.class_id))
+    db.commit()
+
+dashboard = get_dashboard(ana_id)
+s = dashboard["summary"]
+print(f"{s.first_name} {s.last_name}")
+print(f"   latest: weight {s.latest_weight_kg} kg, height {s.latest_height_cm} cm, "
+      f"heart rate {s.latest_heart_rate_bpm} bpm, body fat {s.latest_body_fat_pct} % "
+      f"(last reading {s.latest_recorded_at:%Y-%m-%d})")
+print(f"   active goals: {s.active_goal_count} "
+      f"{[g.goal_type for g in dashboard['active_goals']]}")
+print(f"   past classes: {s.past_class_count}, upcoming classes: {s.upcoming_class_count}")
+print(f"   upcoming PT sessions: {s.upcoming_session_count}, next at {s.next_session_start:%H:%M}")
+
+# Member with nothing logged yet
+s = get_dashboard(cy_id)["summary"]
+print(f"{s.first_name}: weight {s.latest_weight_kg}, goals {s.active_goal_count}, "
+      f"past classes {s.past_class_count}, next session {s.next_session_start}")
+
+# Member does not exist
+print("Dashboard for 999999:", get_dashboard(999999))
 
 
 clean_up()

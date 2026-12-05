@@ -14,5 +14,6 @@ from app.member.member import (
     view_available_classes,
     register_for_class,
     cancel_class_registration,
-    view_my_classes
+    view_my_classes,
+    get_dashboard
 )
