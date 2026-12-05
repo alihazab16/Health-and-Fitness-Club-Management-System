@@ -16,6 +16,8 @@ from app.database import Base
 if TYPE_CHECKING:
     from app.models.fitness_goal import FitnessGoal
     from app.models.health_metric import HealthMetric
+    from app.models.class_registration import ClassRegistration
+    from app.models.fitness_class import FitnessClass
 
 
 class Member(Base):
@@ -82,6 +84,24 @@ class Member(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
         order_by="HealthMetric.recorded_at"
+    )
+
+        # M:N Registers_For through the class_registration table.
+        # member.class_registrations gives each registration with its
+        # status and time (the relationship's own attributes)
+    class_registrations: Mapped[list["ClassRegistration"]] = relationship(
+        back_populates="member",
+        cascade="all, delete-orphan",
+        passive_deletes=True
+    )
+
+        # Many-to-many shortcut: member.registered_classes gives the
+        # FitnessClass objects directly (read-only; change registrations
+        # through class_registrations so reg_status is kept)
+    registered_classes: Mapped[list["FitnessClass"]] = relationship(
+        secondary="class_registration",
+        viewonly=True,
+        order_by="FitnessClass.start_time"
     )
 
     __table_args__ = (
