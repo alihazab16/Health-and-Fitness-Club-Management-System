@@ -4,6 +4,8 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import delete, or_, select
 
 from app.database import SessionLocal
+from app.models.admin_staff import AdminStaff
+from app.models.fitness_class import FitnessClass
 from app.models.member import Member
 from app.models.PTSession import PTSession
 from app.models.room import Room
@@ -51,11 +53,17 @@ def clean_up():
             PTSession.trainer_id.in_(test_trainers),
             PTSession.room_id.in_(test_rooms)
         )))
+        # Classes next: they reference trainers, rooms and admins
+        db.execute(delete(FitnessClass).where(or_(
+            FitnessClass.trainer_id.in_(test_trainers),
+            FitnessClass.room_id.in_(test_rooms)
+        )))
         db.execute(delete(TrainerAvailability).where(
             TrainerAvailability.trainer_id.in_(test_trainers)
         ))
         db.execute(delete(Trainer).where(Trainer.last_name == TEST_TRAINER_LAST_NAME))
         db.execute(delete(Room).where(Room.room_name.like(TEST_ROOM_PREFIX + "%")))
+        db.execute(delete(AdminStaff).where(AdminStaff.email.like("%" + TEST_DOMAIN)))
 
         # Test members; their goals and metrics go too (ON DELETE CASCADE)
         db.execute(delete(Member).where(Member.email.like("%" + TEST_DOMAIN)))
@@ -334,6 +342,37 @@ print(cancel_pt_session(ana_id, past_id))
 
 # Upcoming sessions: only the 11:30 one is left for Ana
 show_sessions(ana_id)
+
+
+# ---------- PT booking vs group classes ----------
+
+print("\n== PT booking vs group classes ==")
+
+# A test admin and two classes on the same day: Omar teaches spin in
+# room B 13:00-14:00; a yoga class in room A 16:00-17:00 is cancelled
+with SessionLocal() as db:
+    admin = AdminStaff(first_name="Test", last_name="Admin", email="admin" + TEST_DOMAIN)
+    db.add(admin)
+    db.flush()
+    db.add_all([
+        FitnessClass(class_name="Test Spin", trainer_id=t2_id, room_id=r2_id,
+                     admin_id=admin.admin_id, start_time=at(13), end_time=at(14),
+                     capacity=3, status="Scheduled"),
+        FitnessClass(class_name="Test Yoga", trainer_id=t1_id, room_id=r1_id,
+                     admin_id=admin.admin_id, start_time=at(16), end_time=at(17),
+                     capacity=3, status="Cancelled")
+    ])
+    db.commit()
+    admin_id = admin.admin_id
+
+# Trainer is teaching a class (Omar, 12:30-13:30 overlaps spin)
+print(book_pt_session(ana_id, t2_id, r1_id, at(12, 30), at(13, 30)))
+
+# Room is used for a class (room B, 12:30-13:30 overlaps spin)
+print(book_pt_session(ana_id, t1_id, r2_id, at(12, 30), at(13, 30)))
+
+# Success: a cancelled class does not block (room A at 16:00)
+print(book_pt_session(ana_id, t1_id, r1_id, at(16), at(17)))
 
 
 clean_up()

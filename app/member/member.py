@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import DataError, IntegrityError
 
 from app.database import SessionLocal
+from app.models.fitness_class import FitnessClass
 from app.models.fitness_goal import FitnessGoal
 from app.models.health_metric import HealthMetric
 from app.models.member import Member
@@ -520,6 +521,19 @@ def validate_pt_booking(
 
     if db.scalar(overlapping.where(PTSession.member_id == member_id).limit(1)) is not None:
         return "Error: you already have a session at that time"
+
+    # Group classes that are not cancelled and overlap the requested time
+    overlapping_classes = select(FitnessClass.class_id).where(
+        FitnessClass.status != "Cancelled",
+        FitnessClass.start_time < end_time,
+        FitnessClass.end_time > start_time
+    )
+
+    if db.scalar(overlapping_classes.where(FitnessClass.trainer_id == trainer_id).limit(1)) is not None:
+        return "Error: trainer is teaching a class at that time"
+
+    if db.scalar(overlapping_classes.where(FitnessClass.room_id == room_id).limit(1)) is not None:
+        return "Error: room is being used for a class at that time"
 
     return None
 
