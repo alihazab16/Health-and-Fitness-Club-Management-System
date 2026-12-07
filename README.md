@@ -1,4 +1,5 @@
-### Video link https://youtube.com
+### Video link
+https://youtube.com
 
 ## Compile and run
 
@@ -18,7 +19,6 @@ PostgreSQL connection URL:
 DATABASE_URL=postgresql+psycopg://username:password@localhost:5432/database_name
 ```
 
-
 # Health-and-Fitness-Club-Management-System
 
 The objective of this project is to design and implement a functional Health and Fitness Club
@@ -31,3 +31,57 @@ and administrative staff—each with specialized access privileges and clearly d
 responsibilities. It will rely on a relational database (PostgreSQL) for persistent storage and
 retrieval of data, with a focus on ensuring consistency, normalization, and data integrity across all
 functional modules.
+
+## Features
+
+### Member
+- Register and manage member profiles.
+- Set and update fitness goals.
+- Record and view health measurements.
+- View trainer schedules.
+- Book, reschedule, cancel, and view personal training sessions.
+
+### Trainer
+- Set trainer availability.
+- View scheduled personal training sessions.
+- Look up member information.
+
+### Administrative Staff
+- View and manage trainers, rooms, equipment, and administrative staff.
+- Report and manage equipment maintenance issues.
+- Assign and resolve maintenance tasks.
+- Manage fitness classes, including creating, updating, viewing, and cancelling classes.
+- Change room assignments for fitness classes and personal training sessions.
+
+## Technologies Used
+
+- Python
+- PostgreSQL
+- SQLAlchemy ORM
+- psycopg
+- python-dotenv
+
+## Database Design
+
+The system uses PostgreSQL as its relational database. SQLAlchemy ORM is used to define database models and interact with the database through Python. Database relationships and constraints help maintain data consistency and integrity.
+
+The Entity Relationship Diagram (ERD) is included in the `docs` folder.
+
+## Running the Application
+
+Once the environment and database have been configured, run the application from the project root:
+
+```powershell
+python -m app.main
+```
+
+## Testing
+
+The project includes tests for member, trainer, administrative, and database functionality. Individual test modules can be run from the project root using:
+
+```powershell
+python -m tests.testTrainer
+python -m tests.testMember
+python -m tests.testAdmin
+```
+
