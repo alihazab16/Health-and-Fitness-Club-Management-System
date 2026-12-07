@@ -1,5 +1,5 @@
 ### Video link
-https://youtube.com
+youtube.com
 
 ## Compile and run
 
@@ -19,6 +19,27 @@ PostgreSQL connection URL:
 DATABASE_URL=postgresql+psycopg://username:password@localhost:5432/database_name
 ```
 
+## Set up the database
+
+After creating the PostgreSQL database and configuring your `.env` file, run
+the following commands from the project root:
+
+```powershell
+python -m scripts.create_db
+python -m scripts.create_admin_features
+python -m scripts.seed_admin
+python -m scripts.seed_member
+```
+
+These commands create the database tables, set up the additional administrative
+database features, and insert the initial administrative and member data.
+
+## Run the application
+
+```powershell
+python -m app.main
+```
+
 # Health-and-Fitness-Club-Management-System
 
 The objective of this project is to design and implement a functional Health and Fitness Club
@@ -35,53 +56,21 @@ functional modules.
 ## Features
 
 ### Member
-- Register and manage member profiles.
+- Manage member profiles.
+- View the member dashboard.
 - Set and update fitness goals.
 - Record and view health measurements.
-- View trainer schedules.
 - Book, reschedule, cancel, and view personal training sessions.
+- Register for group fitness classes.
 
 ### Trainer
 - Set trainer availability.
-- View scheduled personal training sessions.
-- Look up member information.
+- View assigned personal training sessions.
+- View assigned fitness classes.
+- Look up member information, including their current fitness goal and latest health metric.
 
 ### Administrative Staff
-- View and manage trainers, rooms, equipment, and administrative staff.
+- Manage trainers, rooms, equipment, and administrative staff.
 - Report and manage equipment maintenance issues.
-- Assign and resolve maintenance tasks.
-- Manage fitness classes, including creating, updating, viewing, and cancelling classes.
-- Change room assignments for fitness classes and personal training sessions.
-
-## Technologies Used
-
-- Python
-- PostgreSQL
-- SQLAlchemy ORM
-- psycopg
-- python-dotenv
-
-## Database Design
-
-The system uses PostgreSQL as its relational database. SQLAlchemy ORM is used to define database models and interact with the database through Python. Database relationships and constraints help maintain data consistency and integrity.
-
-The Entity Relationship Diagram (ERD) is included in the `docs` folder.
-
-## Running the Application
-
-Once the environment and database have been configured, run the application from the project root:
-
-```powershell
-python -m app.main
-```
-
-## Testing
-
-The project includes tests for member, trainer, administrative, and database functionality. Individual test modules can be run from the project root using:
-
-```powershell
-python -m tests.testTrainer
-python -m tests.testMember
-python -m tests.testAdmin
-```
-
+- Create, update, view, and cancel fitness classes.
+- Manage room assignments and scheduling.

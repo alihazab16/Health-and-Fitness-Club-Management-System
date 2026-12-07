@@ -1,10 +1,20 @@
+
 from datetime import datetime
+
 from sqlalchemy import func, select
+
 from app.database import SessionLocal
 from app.models.trainer import Trainer
 from app.models.trainer_availability import TrainerAvailability
 from app.models.PTSession import PTSession
 from app.models.member import Member
+from app.models.fitness_class import FitnessClass
+
+from app.member.member import (
+    view_fitness_goals,
+    get_latest_health_metric
+)
+
 
 def set_availability(
     trainer_id: int,
@@ -47,11 +57,12 @@ def set_availability(
 
         return "Availability saved successfully."
 
+
 def view_schedule(trainer_id: int) -> list[PTSession]:
 
     with SessionLocal() as db:
 
-        # Find all sessions belonging to this trainer
+        # Find all personal training sessions belonging to this trainer
         sessions = db.scalars(
             select(PTSession)
             .where(PTSession.trainer_id == trainer_id)
@@ -59,6 +70,23 @@ def view_schedule(trainer_id: int) -> list[PTSession]:
         ).all()
 
         return list(sessions)
+
+
+def view_trainer_classes(trainer_id: int) -> list[FitnessClass]:
+
+    with SessionLocal() as db:
+
+        # Find all non-cancelled classes assigned to this trainer
+        classes = db.scalars(
+            select(FitnessClass)
+            .where(
+                FitnessClass.trainer_id == trainer_id,
+                FitnessClass.status != "Cancelled"
+            )
+            .order_by(FitnessClass.start_time)
+        ).all()
+
+        return list(classes)
 
 
 def lookup_member(last_name: str) -> list[Member]:
