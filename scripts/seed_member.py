@@ -4,6 +4,9 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 
 from app.database import SessionLocal
+from app.models.admin_staff import AdminStaff
+from app.models.class_registration import ClassRegistration
+from app.models.fitness_class import FitnessClass
 from app.models.member import Member
 from app.models.room import Room
 from app.models.trainer import Trainer
@@ -14,7 +17,9 @@ from app.member import (
     update_fitness_goal,
     view_fitness_goals,
     log_health_metric,
-    book_pt_session
+    book_pt_session,
+    register_for_class,
+    cancel_class_registration
 )
 
 # Sample data for the member part. Rows are added through the member
@@ -158,5 +163,117 @@ def seed_member_data():
     print("Member demonstration data created successfully.")
 
 
+# Group classes for the member demo: (name, trainer, room, days from today,
+# start hour, capacity). Day -3 is a class that already took place.
+CLASS_ROOMS = [("Group Studio", 20), ("Spin Room", 6)]
+
+CLASSES = [
+    ("Morning Yoga", ("Maya", "Chen"), "Group Studio", -3, 9, 15),
+    ("HIIT Blast", ("Leo", "Martin"), "Group Studio", 1, 17, 12),
+    ("Spin Express", ("Leo", "Martin"), "Spin Room", 3, 12, 3),
+    ("Pilates Core", ("Maya", "Chen"), "Group Studio", 4, 10, 10),
+]
+
+
+def get_class_admin(db) -> AdminStaff:
+    # Classes need an admin; reuse an existing one (for example from
+    # seed_admin) and only create a coordinator if there is none.
+    # sarah@example.com is not used here: seed_admin checks for it.
+    admin = db.scalars(select(AdminStaff).order_by(AdminStaff.admin_id)).first()
+
+    if admin is None:
+        admin = AdminStaff(
+            first_name="Class",
+            last_name="Coordinator",
+            email="classes@example.com"
+        )
+        db.add(admin)
+        db.flush()
+
+    return admin
+
+
+def seed_class_data():
+
+    today = date.today()
+
+    def on_day(days_from_today: int, hour: int) -> datetime:
+        day = today + timedelta(days=days_from_today)
+        return datetime(day.year, day.month, day.day, hour)
+
+    # Needs the sample members
+    if member_id_for(MEMBERS[0][2]) is None:
+        print("Run the member seed first.")
+        return
+
+    # Stop if the sample classes are already there
+    with SessionLocal() as db:
+        existing = db.scalar(
+            select(FitnessClass.class_id).where(FitnessClass.class_name == CLASSES[0][0])
+        )
+
+    if existing is not None:
+        print("Class demonstration data already exists.")
+        return
+
+    # Classes (normally created by the admin; added directly here as demo data)
+    with SessionLocal() as db:
+        admin = get_class_admin(db)
+        rooms = {name: get_or_create_room(db, name, capacity) for name, capacity in CLASS_ROOMS}
+        class_ids = {}
+
+        for name, trainer_name, room_name, days, hour, capacity in CLASSES:
+            trainer = get_or_create_trainer(db, *trainer_name)
+            fitness_class = FitnessClass(
+                class_name=name,
+                trainer_id=trainer.trainer_id,
+                room_id=rooms[room_name].room_id,
+                admin_id=admin.admin_id,
+                start_time=on_day(days, hour),
+                end_time=on_day(days, hour + 1),
+                capacity=capacity,
+                status="Scheduled"
+            )
+            db.add(fitness_class)
+            db.flush()
+            class_ids[name] = fitness_class.class_id
+
+        db.commit()
+
+    ana, ben, priya, marcus, jordan = (member_id_for(m[2]) for m in MEMBERS)
+
+    # Attendance for the class that already took place (inserted directly:
+    # register_for_class only accepts upcoming classes)
+    with SessionLocal() as db:
+        for member_id in (ana, priya, jordan):
+            db.add(ClassRegistration(
+                member_id=member_id,
+                class_id=class_ids["Morning Yoga"],
+                registered_at=on_day(-5, 12)
+            ))
+
+        db.commit()
+
+    print("Past class attendance recorded.")
+
+    # Upcoming registrations through the member function (all checks apply)
+    print(register_for_class(ana, class_ids["HIIT Blast"]))
+    print(register_for_class(ben, class_ids["HIIT Blast"]))
+    print(register_for_class(marcus, class_ids["HIIT Blast"]))
+
+    # Spin Express: 2 of 3 seats taken, so one more fills it in the demo
+    print(register_for_class(ben, class_ids["Spin Express"]))
+    print(register_for_class(jordan, class_ids["Spin Express"]))
+
+    print(register_for_class(priya, class_ids["Pilates Core"]))
+
+    # A cancelled registration, kept as history
+    print(register_for_class(marcus, class_ids["Pilates Core"]))
+    print(cancel_class_registration(marcus, class_ids["Pilates Core"]))
+
+    print("Class demonstration data created successfully.")
+
+
 if __name__ == "__main__":
     seed_member_data()
+    seed_class_data()

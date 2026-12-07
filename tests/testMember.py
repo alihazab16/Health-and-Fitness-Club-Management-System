@@ -4,6 +4,8 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import delete, or_, select
 
 from app.database import SessionLocal
+from app.models.admin_staff import AdminStaff
+from app.models.fitness_class import FitnessClass
 from app.models.member import Member
 from app.models.PTSession import PTSession
 from app.models.room import Room
@@ -21,8 +23,14 @@ from app.member import (
     book_pt_session,
     reschedule_pt_session,
     cancel_pt_session,
-    view_my_pt_sessions
+    view_my_pt_sessions,
+    view_available_classes,
+    register_for_class,
+    cancel_class_registration,
+    view_my_classes,
+    get_dashboard
 )
+from app.models.class_registration import ClassRegistration
 
 
 # Every test member uses this email domain so they can be removed afterwards
@@ -51,11 +59,17 @@ def clean_up():
             PTSession.trainer_id.in_(test_trainers),
             PTSession.room_id.in_(test_rooms)
         )))
+        # Classes next: they reference trainers, rooms and admins
+        db.execute(delete(FitnessClass).where(or_(
+            FitnessClass.trainer_id.in_(test_trainers),
+            FitnessClass.room_id.in_(test_rooms)
+        )))
         db.execute(delete(TrainerAvailability).where(
             TrainerAvailability.trainer_id.in_(test_trainers)
         ))
         db.execute(delete(Trainer).where(Trainer.last_name == TEST_TRAINER_LAST_NAME))
         db.execute(delete(Room).where(Room.room_name.like(TEST_ROOM_PREFIX + "%")))
+        db.execute(delete(AdminStaff).where(AdminStaff.email.like("%" + TEST_DOMAIN)))
 
         # Test members; their goals and metrics go too (ON DELETE CASCADE)
         db.execute(delete(Member).where(Member.email.like("%" + TEST_DOMAIN)))
@@ -334,6 +348,154 @@ print(cancel_pt_session(ana_id, past_id))
 
 # Upcoming sessions: only the 11:30 one is left for Ana
 show_sessions(ana_id)
+
+
+# ---------- PT booking vs group classes ----------
+
+print("\n== PT booking vs group classes ==")
+
+# A test admin and two classes on the same day: Omar teaches spin in
+# room B 13:00-14:00; a yoga class in room A 16:00-17:00 is cancelled
+with SessionLocal() as db:
+    admin = AdminStaff(first_name="Test", last_name="Admin", email="admin" + TEST_DOMAIN)
+    db.add(admin)
+    db.flush()
+    db.add_all([
+        FitnessClass(class_name="Test Spin", trainer_id=t2_id, room_id=r2_id,
+                     admin_id=admin.admin_id, start_time=at(13), end_time=at(14),
+                     capacity=3, status="Scheduled"),
+        FitnessClass(class_name="Test Yoga", trainer_id=t1_id, room_id=r1_id,
+                     admin_id=admin.admin_id, start_time=at(16), end_time=at(17),
+                     capacity=3, status="Cancelled")
+    ])
+    db.commit()
+    admin_id = admin.admin_id
+
+# Trainer is teaching a class (Omar, 12:30-13:30 overlaps spin)
+print(book_pt_session(ana_id, t2_id, r1_id, at(12, 30), at(13, 30)))
+
+# Room is used for a class (room B, 12:30-13:30 overlaps spin)
+print(book_pt_session(ana_id, t1_id, r2_id, at(12, 30), at(13, 30)))
+
+# Success: a cancelled class does not block (room A at 16:00)
+print(book_pt_session(ana_id, t1_id, r1_id, at(16), at(17)))
+
+
+# ---------- Group class registration ----------
+
+print("\n== Group class registration ==")
+
+# Three more test classes: Core overlaps Spin, HIIT has only 2 seats,
+# and one class has already started
+with SessionLocal() as db:
+    core = FitnessClass(class_name="Test Core", trainer_id=t1_id, room_id=r1_id,
+                        admin_id=admin_id, start_time=at(13, 30), end_time=at(14, 30),
+                        capacity=5, status="Scheduled")
+    hiit = FitnessClass(class_name="Test HIIT", trainer_id=t2_id, room_id=r2_id,
+                        admin_id=admin_id, start_time=at(15), end_time=at(16),
+                        capacity=2, status="Scheduled")
+    started = FitnessClass(class_name="Test Started", trainer_id=t2_id, room_id=r2_id,
+                           admin_id=admin_id, start_time=datetime.now() - timedelta(minutes=30),
+                           end_time=datetime.now() + timedelta(minutes=30),
+                           capacity=5, status="Scheduled")
+    db.add_all([core, hiit, started])
+    db.commit()
+    core_id, hiit_id, started_id = core.class_id, hiit.class_id, started.class_id
+
+with SessionLocal() as db:
+    spin_id = db.scalar(select(FitnessClass.class_id).where(FitnessClass.class_name == "Test Spin"))
+    yoga_id = db.scalar(select(FitnessClass.class_id).where(FitnessClass.class_name == "Test Yoga"))
+
+print(register_member("Cy", "Moss", "cy" + TEST_DOMAIN, date(1998, 4, 4), "Other"))
+cy_id = member_id_for("cy" + TEST_DOMAIN)
+
+# Success: Ana joins Spin (13:00-14:00)
+print(register_for_class(ana_id, spin_id))
+
+# Already registered
+print(register_for_class(ana_id, spin_id))
+
+# Class was cancelled by the admin
+print(register_for_class(ana_id, yoga_id))
+
+# Overlaps another class Ana is in (Core 13:30 vs Spin 13:00)
+print(register_for_class(ana_id, core_id))
+
+# Overlaps Ben's PT session (Core 13:30-14:30 vs PT 14:00-15:00)
+print(register_for_class(ben_id, core_id))
+
+# Capacity: HIIT has 2 seats
+print(register_for_class(ana_id, hiit_id))
+print(register_for_class(cy_id, hiit_id))
+print(register_for_class(ben_id, hiit_id))
+
+# Cy cancels, freeing a seat for Ben
+print(cancel_class_registration(cy_id, hiit_id))
+print(register_for_class(ben_id, hiit_id))
+
+# Cy tries to come back, but the class is full again
+print(register_for_class(cy_id, hiit_id))
+
+# Class already started / does not exist
+print(register_for_class(cy_id, started_id))
+print(register_for_class(cy_id, 999999))
+
+# Cancel a class you are not registered for
+print(cancel_class_registration(ben_id, spin_id))
+
+# PT booking now also respects class registrations:
+# Ana is in HIIT 15:00-16:00, so a PT session then is refused
+print(book_pt_session(ana_id, t1_id, r1_id, at(15), at(16)))
+
+# Ana's upcoming classes
+for row in view_my_classes(ana_id):
+    c = row.FitnessClass
+    print(f"   -> {c.class_name} {c.start_time:%H:%M}-{c.end_time:%H:%M} "
+          f"with {row.Trainer.full_name} in {row.Room.room_name}")
+
+# Open classes with seats taken (test classes only)
+for row in view_available_classes():
+    c = row.FitnessClass
+    if c.class_name.startswith("Test"):
+        print(f"   open: {c.class_name} {c.start_time:%H:%M} "
+              f"{row.seats_taken}/{c.capacity} seats taken")
+
+
+# ---------- Dashboard ----------
+
+print("\n== Dashboard ==")
+
+# A class Ana attended last week (inserted directly: registering for
+# a past class is not allowed through register_for_class)
+with SessionLocal() as db:
+    past_class = FitnessClass(class_name="Test Last Week", trainer_id=t2_id, room_id=r2_id,
+                              admin_id=admin_id,
+                              start_time=datetime.now() - timedelta(days=7),
+                              end_time=datetime.now() - timedelta(days=7) + timedelta(hours=1),
+                              capacity=5, status="Scheduled")
+    db.add(past_class)
+    db.flush()
+    db.add(ClassRegistration(member_id=ana_id, class_id=past_class.class_id))
+    db.commit()
+
+dashboard = get_dashboard(ana_id)
+s = dashboard["summary"]
+print(f"{s.first_name} {s.last_name}")
+print(f"   latest: weight {s.latest_weight_kg} kg, height {s.latest_height_cm} cm, "
+      f"heart rate {s.latest_heart_rate_bpm} bpm, body fat {s.latest_body_fat_pct} % "
+      f"(last reading {s.latest_recorded_at:%Y-%m-%d})")
+print(f"   active goals: {s.active_goal_count} "
+      f"{[g.goal_type for g in dashboard['active_goals']]}")
+print(f"   past classes: {s.past_class_count}, upcoming classes: {s.upcoming_class_count}")
+print(f"   upcoming PT sessions: {s.upcoming_session_count}, next at {s.next_session_start:%H:%M}")
+
+# Member with nothing logged yet
+s = get_dashboard(cy_id)["summary"]
+print(f"{s.first_name}: weight {s.latest_weight_kg}, goals {s.active_goal_count}, "
+      f"past classes {s.past_class_count}, next session {s.next_session_start}")
+
+# Member does not exist
+print("Dashboard for 999999:", get_dashboard(999999))
 
 
 clean_up()

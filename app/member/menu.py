@@ -21,7 +21,12 @@ from app.member.member import (
     book_pt_session,
     reschedule_pt_session,
     cancel_pt_session,
-    view_my_pt_sessions
+    view_my_pt_sessions,
+    view_available_classes,
+    register_for_class,
+    cancel_class_registration,
+    view_my_classes,
+    get_dashboard
 )
 
 INPUT_HELP = (
@@ -167,6 +172,98 @@ def show_rooms():
             print(f"  {room.room_id} {room.room_name} (capacity {room.capacity})")
 
 
+def show_available_classes():
+
+    rows = view_available_classes()
+
+    print("\nUpcoming classes:")
+
+    if not rows:
+        print("  (none)")
+
+    for row in rows:
+        c = row.FitnessClass
+        seats_left = c.capacity - row.seats_taken
+        print(
+            f"  #{c.class_id} {c.class_name}"
+            f" | {c.start_time:%Y-%m-%d %H:%M}-{c.end_time:%H:%M}"
+            f" | {row.Trainer.full_name} | {row.Room.room_name}"
+            f" | {seats_left} of {c.capacity} seats left"
+        )
+
+
+def show_my_classes(member_id):
+
+    rows = view_my_classes(member_id)
+
+    print("\nYour upcoming classes:")
+
+    if not rows:
+        print("  (none)")
+
+    for row in rows:
+        c = row.FitnessClass
+        print(
+            f"  #{c.class_id} {c.class_name}"
+            f" | {c.start_time:%Y-%m-%d %H:%M}-{c.end_time:%H:%M}"
+            f" | {row.Trainer.full_name} | {row.Room.room_name}"
+        )
+
+
+def show_dashboard(member_id):
+
+    dashboard = get_dashboard(member_id)
+    s = dashboard["summary"]
+
+    print("\n========== DASHBOARD ==========")
+    print(f"{s.first_name} {s.last_name}")
+
+    # Latest health stats
+    if s.latest_recorded_at is None:
+        print("\nLatest health stats: (no readings yet)")
+    else:
+        print(f"\nLatest health stats (last reading {s.latest_recorded_at:%Y-%m-%d}):")
+        print(f"  Weight:     {s.latest_weight_kg or '-'} kg")
+        print(f"  Height:     {s.latest_height_cm or '-'} cm")
+        print(f"  Heart rate: {s.latest_heart_rate_bpm or '-'} bpm")
+        print(f"  Body fat:   {s.latest_body_fat_pct or '-'} %")
+
+    # Active goals
+    print(f"\nActive goals ({s.active_goal_count}):")
+
+    if not dashboard["active_goals"]:
+        print("  (none)")
+
+    for goal in dashboard["active_goals"]:
+        print(
+            f"  {goal.goal_type}: {goal.target_value} {goal.unit}"
+            f" by {goal.target_date or 'no deadline'}"
+        )
+
+    # Classes
+    print(f"\nGroup classes: {s.past_class_count} attended,"
+          f" {s.upcoming_class_count} upcoming")
+
+    for row in dashboard["upcoming_classes"]:
+        c = row.FitnessClass
+        print(f"  {c.start_time:%Y-%m-%d %H:%M} {c.class_name}")
+
+    # PT sessions
+    print(f"\nUpcoming PT sessions ({s.upcoming_session_count}):")
+
+    if not dashboard["upcoming_sessions"]:
+        print("  (none)")
+
+    for row in dashboard["upcoming_sessions"]:
+        session = row.PTSession
+        print(
+            f"  {session.start_time:%Y-%m-%d %H:%M}-{session.end_time:%H:%M}"
+            f" with {row.Trainer.full_name}"
+        )
+
+    print("===============================")
+
+
 # ---------- Menus ----------
 
 def register_flow():
@@ -198,6 +295,9 @@ def login_flow():
         return
 
     print(f"Welcome, {member.full_name}!")
+
+    # Start with the dashboard, then show the menu
+    show_dashboard(member.member_id)
     member_home_menu(member.member_id)
 
 
@@ -382,6 +482,47 @@ def pt_menu(member_id):
             print(INPUT_HELP)
 
 
+def classes_menu(member_id):
+
+    while True:
+        print("\n--- Group Classes ---")
+        print("1. View upcoming classes")
+        print("2. Register for a class")
+        print("3. View my classes")
+        print("4. Cancel a registration")
+        print("0. Back")
+
+        choice = input("Enter choice: ").strip()
+
+        try:
+            if choice == "1":
+                show_available_classes()
+
+            elif choice == "2":
+                show_available_classes()
+                class_id = read_int("Class ID: ")
+
+                print(register_for_class(member_id, class_id))
+
+            elif choice == "3":
+                show_my_classes(member_id)
+
+            elif choice == "4":
+                show_my_classes(member_id)
+                class_id = read_int("Class ID: ")
+
+                print(cancel_class_registration(member_id, class_id))
+
+            elif choice == "0":
+                return
+
+            else:
+                print("Invalid choice.")
+
+        except ValueError:
+            print(INPUT_HELP)
+
+
 def member_home_menu(member_id):
 
     while True:
@@ -390,6 +531,8 @@ def member_home_menu(member_id):
         print("2. Fitness Goals")
         print("3. Health Metrics")
         print("4. Personal Training")
+        print("5. Dashboard")
+        print("6. Group Classes")
         print("0. Log out")
 
         choice = input("Enter choice: ").strip()
@@ -405,6 +548,12 @@ def member_home_menu(member_id):
 
         elif choice == "4":
             pt_menu(member_id)
+
+        elif choice == "5":
+            show_dashboard(member_id)
+
+        elif choice == "6":
+            classes_menu(member_id)
 
         elif choice == "0":
             return

@@ -7,6 +7,8 @@ from app.models.PTSession import PTSession
 from app.models.member import Member
 from app.models.fitness_goal import FitnessGoal
 from app.models.health_metric import HealthMetric
+from app.models.class_registration import ClassRegistration
+from app.models.member_dashboard import MemberDashboard
 
 
 # Admin models

@@ -1,13 +1,16 @@
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import DataError, IntegrityError
 
 from app.database import SessionLocal
+from app.models.class_registration import ClassRegistration
+from app.models.fitness_class import FitnessClass
 from app.models.fitness_goal import FitnessGoal
 from app.models.health_metric import HealthMetric
 from app.models.member import Member
+from app.models.member_dashboard import MemberDashboard
 from app.models.PTSession import PTSession
 from app.models.room import Room
 from app.models.trainer import Trainer
@@ -521,6 +524,30 @@ def validate_pt_booking(
     if db.scalar(overlapping.where(PTSession.member_id == member_id).limit(1)) is not None:
         return "Error: you already have a session at that time"
 
+    # Group classes that are not cancelled and overlap the requested time
+    overlapping_classes = select(FitnessClass.class_id).where(
+        FitnessClass.status != "Cancelled",
+        FitnessClass.start_time < end_time,
+        FitnessClass.end_time > start_time
+    )
+
+    if db.scalar(overlapping_classes.where(FitnessClass.trainer_id == trainer_id).limit(1)) is not None:
+        return "Error: trainer is teaching a class at that time"
+
+    if db.scalar(overlapping_classes.where(FitnessClass.room_id == room_id).limit(1)) is not None:
+        return "Error: room is being used for a class at that time"
+
+    # The member must not be registered for a class at that time
+    member_class = overlapping_classes.join(
+        ClassRegistration, ClassRegistration.class_id == FitnessClass.class_id
+    ).where(
+        ClassRegistration.member_id == member_id,
+        ClassRegistration.reg_status == "Registered"
+    )
+
+    if db.scalar(member_class.limit(1)) is not None:
+        return "Error: you are registered for a class at that time"
+
     return None
 
 
@@ -665,3 +692,202 @@ def view_my_pt_sessions(member_id: int):
 
         # Each row has .PTSession, .Trainer and .Room
         return list(rows)
+
+
+def count_seats_taken(db, class_id: int) -> int:
+
+    # Number of active registrations for a class (aggregate, Lecture 6)
+    return db.scalar(
+        select(func.count()).where(
+            ClassRegistration.class_id == class_id,
+            ClassRegistration.reg_status == "Registered"
+        )
+    )
+
+
+def view_available_classes():
+
+    with SessionLocal() as db:
+
+        # Active registrations per class: GROUP BY with COUNT
+        seats = (
+            select(
+                ClassRegistration.class_id,
+                func.count().label("seats_taken")
+            )
+            .where(ClassRegistration.reg_status == "Registered")
+            .group_by(ClassRegistration.class_id)
+            .subquery()
+        )
+
+        # Upcoming scheduled classes with trainer, room and seats taken.
+        # LEFT OUTER JOIN keeps classes that have no registrations yet.
+        rows = db.execute(
+            select(
+                FitnessClass,
+                Trainer,
+                Room,
+                func.coalesce(seats.c.seats_taken, 0).label("seats_taken")
+            )
+            .join(Trainer, FitnessClass.trainer_id == Trainer.trainer_id)
+            .join(Room, FitnessClass.room_id == Room.room_id)
+            .outerjoin(seats, seats.c.class_id == FitnessClass.class_id)
+            .where(
+                FitnessClass.status == "Scheduled",
+                FitnessClass.start_time > datetime.now()
+            )
+            .order_by(FitnessClass.start_time)
+        ).all()
+
+        # Each row has .FitnessClass, .Trainer, .Room and .seats_taken
+        return list(rows)
+
+
+def register_for_class(member_id: int, class_id: int) -> str:
+
+    with SessionLocal() as db:
+
+        if db.get(Member, member_id) is None:
+            return "Error: member not found"
+
+        fitness_class = db.get(FitnessClass, class_id)
+
+        if fitness_class is None:
+            return "Error: class not found"
+
+        if fitness_class.status != "Scheduled":
+            return "Error: this class is not open for registration"
+
+        if fitness_class.start_time <= datetime.now():
+            return "Error: this class has already started"
+
+        # One registration per member per class (the primary key)
+        registration = db.get(ClassRegistration, (member_id, class_id))
+
+        if registration is not None and registration.reg_status == "Registered":
+            return "Error: you are already registered for this class"
+
+        # Room left in the class
+        if count_seats_taken(db, class_id) >= fitness_class.capacity:
+            return "Error: this class is full"
+
+        start_time = fitness_class.start_time
+        end_time = fitness_class.end_time
+
+        # No overlapping PT session for this member
+        pt_clash = db.scalar(
+            select(PTSession.session_id).where(
+                PTSession.member_id == member_id,
+                PTSession.status == "Scheduled",
+                PTSession.start_time < end_time,
+                PTSession.end_time > start_time
+            ).limit(1)
+        )
+
+        if pt_clash is not None:
+            return "Error: you have a PT session at that time"
+
+        # No other overlapping class this member is registered for
+        class_clash = db.scalar(
+            select(FitnessClass.class_id)
+            .join(ClassRegistration, ClassRegistration.class_id == FitnessClass.class_id)
+            .where(
+                ClassRegistration.member_id == member_id,
+                ClassRegistration.reg_status == "Registered",
+                FitnessClass.class_id != class_id,
+                FitnessClass.status != "Cancelled",
+                FitnessClass.start_time < end_time,
+                FitnessClass.end_time > start_time
+            ).limit(1)
+        )
+
+        if class_clash is not None:
+            return "Error: you are registered for another class at that time"
+
+        # Re-activate a cancelled registration, or create a new one
+        if registration is not None:
+            registration.reg_status = "Registered"
+            registration.registered_at = datetime.now()
+        else:
+            db.add(ClassRegistration(member_id=member_id, class_id=class_id))
+
+        # Save in PostgreSQL; the capacity trigger is the final check
+        try:
+            db.commit()
+        except IntegrityError as error:
+            db.rollback()
+
+            if "full" in str(error.orig):
+                return "Error: this class is full"
+
+            return "Error: registration was rejected by the database"
+
+        return f"Registered for {fitness_class.class_name} successfully."
+
+
+def cancel_class_registration(member_id: int, class_id: int) -> str:
+
+    with SessionLocal() as db:
+
+        registration = db.get(ClassRegistration, (member_id, class_id))
+
+        # A member may only cancel their own active registration
+        if registration is None or registration.reg_status != "Registered":
+            return "Error: you are not registered for this class"
+
+        if registration.fitness_class.start_time <= datetime.now():
+            return "Error: this class has already started"
+
+        # Keep the row as history; the seat becomes free
+        registration.reg_status = "Cancelled"
+
+        db.commit()
+
+        return "Class registration cancelled successfully."
+
+
+def view_my_classes(member_id: int):
+
+    with SessionLocal() as db:
+
+        # Upcoming classes this member is registered for (joins)
+        rows = db.execute(
+            select(FitnessClass, Trainer, Room)
+            .join(ClassRegistration, ClassRegistration.class_id == FitnessClass.class_id)
+            .join(Trainer, FitnessClass.trainer_id == Trainer.trainer_id)
+            .join(Room, FitnessClass.room_id == Room.room_id)
+            .where(
+                ClassRegistration.member_id == member_id,
+                ClassRegistration.reg_status == "Registered",
+                FitnessClass.status != "Cancelled",
+                FitnessClass.start_time > datetime.now()
+            )
+            .order_by(FitnessClass.start_time)
+        ).all()
+
+        # Each row has .FitnessClass, .Trainer and .Room
+        return list(rows)
+
+
+def get_dashboard(member_id: int) -> dict | None:
+
+    with SessionLocal() as db:
+
+        # One row from the member_dashboard view, read through the ORM
+        summary = db.get(MemberDashboard, member_id)
+
+    if summary is None:
+        return None
+
+    # Details behind the counts, from the existing member functions
+    active_goals = [
+        goal for goal in view_fitness_goals(member_id)
+        if goal.status == "Active"
+    ]
+
+    return {
+        "summary": summary,
+        "active_goals": active_goals,
+        "upcoming_sessions": view_my_pt_sessions(member_id),
+        "upcoming_classes": view_my_classes(member_id)
+    }
