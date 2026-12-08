@@ -163,7 +163,7 @@ def seed_member_data():
     print("Member demonstration data created successfully.")
 
 
-# Group classes for the member demo: (name, trainer, room, days from today,
+# Sample group classes: (name, trainer, room, days from today,
 # start hour, capacity). Day -3 is a class that already took place.
 CLASS_ROOMS = [("Group Studio", 20), ("Spin Room", 6)]
 
@@ -261,7 +261,7 @@ def seed_class_data():
     print(register_for_class(ben, class_ids["HIIT Blast"]))
     print(register_for_class(marcus, class_ids["HIIT Blast"]))
 
-    # Spin Express: 2 of 3 seats taken, so one more fills it in the demo
+    # Spin Express: 2 of 3 seats taken, so one more registration fills it
     print(register_for_class(ben, class_ids["Spin Express"]))
     print(register_for_class(jordan, class_ids["Spin Express"]))
 

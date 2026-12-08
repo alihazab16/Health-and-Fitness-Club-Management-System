@@ -20,12 +20,12 @@ from sqlalchemy.orm import Mapped
 from app.database import Base
 
 
-# ---------- member_dashboard view (Lecture 8) ----------
+# ---------- member_dashboard view ----------
 
 # One row per member summarising the dashboard. Each column is a
-# correlated subquery (Lecture 7) on that member's rows:
+# correlated subquery on that member's rows:
 #   latest stats: newest non-empty value of each measurement (ORDER BY ... LIMIT 1)
-#   counts: aggregates with COUNT / MIN (Lecture 6)
+#   counts: aggregates with COUNT / MIN
 # LOCALTIMESTAMP is evaluated each time the view is queried, so "past"
 # and "upcoming" are always relative to now.
 DASHBOARD_VIEW = DDL("""
