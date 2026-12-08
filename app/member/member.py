@@ -696,7 +696,7 @@ def view_my_pt_sessions(member_id: int):
 
 def count_seats_taken(db, class_id: int) -> int:
 
-    # Number of active registrations for a class (aggregate, Lecture 6)
+    # Number of active registrations for a class (COUNT aggregate)
     return db.scalar(
         select(func.count()).where(
             ClassRegistration.class_id == class_id,
